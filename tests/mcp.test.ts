@@ -30,7 +30,7 @@ test('publishes the complete, unique tool catalog', async (context) => {
   const result = await client.listTools();
   const names = result.tools.map((tool) => tool.name);
 
-  assert.equal(names.length, 52);
+  assert.equal(names.length, 55);
   assert.equal(new Set(names).size, names.length);
   assert.deepEqual(names, [...PUBLIC_TOOL_NAMES]);
   for (const tool of result.tools) {

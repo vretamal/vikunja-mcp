@@ -161,6 +161,14 @@ export interface Bucket {
   updated?: string;
 }
 
+export interface TaskAttachment {
+  id: number;
+  task_id: number;
+  created?: string;
+  created_by?: User;
+  file?: { id: number; name: string; mime: string; size: number; created?: string };
+}
+
 export interface ServerInfo {
   version: string;
   frontend_url?: string;

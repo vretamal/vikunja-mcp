@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (fork)
+
+- Added `task_attachments_list`, `task_attachments_upload` (text or base64) and `task_attachments_get` (text files as text, others as base64, max 5 MB).
+- Live smoke test accepts Vikunja 2.6+ (tested against 2.8.0) and round-trips attachments.
+
 ## 1.1.0 — 2026-10-30
 
 - Added `view_buckets_move_task` to move a task into another bucket of a manual kanban view (`PUT /projects/{project}/views/{view}/buckets/{bucket}/tasks`).

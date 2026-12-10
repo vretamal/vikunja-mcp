@@ -40,7 +40,7 @@ async function main(): Promise<void> {
 
   try {
     const info = await call('vikunja_info', {});
-    assert.match(String(info.data?.version), /^v?2\.6\./);
+    assert.match(String(info.data?.version), /^v?2\.([6-9]|\d{2,})\./);
     await call('projects_list', { search: prefix, status: 'all' });
 
     const project = await call('projects_create', { title: prefix, description: 'Temporary MCP 1.0.0 live smoke project' });
@@ -78,6 +78,20 @@ async function main(): Promise<void> {
     assert(commentId > 0);
     await call('task_comments_list', { taskId: taskOneId });
     await call('task_comments_get', { taskId: taskOneId, commentId });
+
+    const script = '# Guion ✍️\n\nHISTORIA EN UNA FRASE: ñandú 🎬\n';
+    const uploaded = await call('task_attachments_upload', { taskId: taskOneId, fileName: 'guion-prueba.md', content: script });
+    const attachmentId = Number(uploaded.data?.id);
+    assert(attachmentId > 0);
+    const attachments = await call('task_attachments_list', { taskId: taskOneId });
+    assert(attachments.items?.some((item) => item.id === attachmentId && item.fileName === 'guion-prueba.md'));
+    const downloaded = await call('task_attachments_get', { taskId: taskOneId, attachmentId });
+    assert.equal(downloaded.data?.encoding, 'utf8');
+    assert.equal(downloaded.data?.content, script);
+    const binary = Buffer.from([0, 255, 1, 254]).toString('base64');
+    const bin = await call('task_attachments_upload', { taskId: taskOneId, fileName: 'x.bin', content: binary, encoding: 'base64' });
+    const binDown = await call('task_attachments_get', { taskId: taskOneId, attachmentId: Number(bin.data?.id) });
+    assert.equal(binDown.data?.content, binary);
     await call('task_comments_update', { taskId: taskOneId, commentId, comment: `${prefix} updated comment` });
     await call('task_comments_delete', { taskId: taskOneId, commentId });
 

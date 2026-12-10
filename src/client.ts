@@ -1,4 +1,4 @@
-import { Agent, fetch } from 'undici';
+import { Agent, FormData, fetch } from 'undici';
 import type { Config } from './config.js';
 import type { Paginated, VikunjaProblem } from './types.js';
 
@@ -8,6 +8,8 @@ export interface RequestOptions {
   query?: Record<string, QueryValue>;
   body?: unknown;
   contentType?: string;
+  /** Return the response bytes instead of parsing JSON. */
+  raw?: boolean;
 }
 
 export class VikunjaApiError extends Error {
@@ -53,9 +55,11 @@ export class VikunjaClient {
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.config.apiToken}`,
-      Accept: 'application/json',
+      Accept: options.raw ? '*/*' : 'application/json',
     };
-    if (options.body !== undefined) {
+    // ponytail: multipart lets fetch set its own boundary header.
+    const isForm = options.body instanceof FormData;
+    if (options.body !== undefined && !isForm) {
       headers['Content-Type'] = options.contentType ?? 'application/json';
     }
 
@@ -64,7 +68,7 @@ export class VikunjaClient {
       response = await fetch(url, {
         method,
         headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        body: options.body === undefined ? undefined : isForm ? options.body as FormData : JSON.stringify(options.body),
         signal: AbortSignal.timeout(this.config.requestTimeoutMs),
         dispatcher: this.dispatcher,
       });
@@ -92,6 +96,10 @@ export class VikunjaClient {
         problem.code,
         problem.errors,
       );
+    }
+
+    if (options.raw) {
+      return { bytes: Buffer.from(await response.arrayBuffer()), contentType: response.headers.get('content-type') ?? '' } as T;
     }
 
     if (response.status === 204 || response.headers.get('content-length') === '0') {
@@ -128,6 +136,14 @@ export class VikunjaClient {
       query,
       contentType: 'application/merge-patch+json',
     });
+  }
+
+  upload<T>(path: string, form: FormData): Promise<T> {
+    return this.request<T>('POST', path, { body: form });
+  }
+
+  download(path: string): Promise<{ bytes: Buffer; contentType: string }> {
+    return this.request('GET', path, { raw: true });
   }
 
   delete(path: string): Promise<void> {

@@ -1,7 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { FormData } from 'undici';
 import { z } from 'zod';
 import type { VikunjaClient } from '../client.js';
-import type { TaskComment, TaskRelation, User } from '../types.js';
+import type { TaskAttachment, TaskComment, TaskRelation, User } from '../types.js';
 import { encodeSegment } from './helpers.js';
 import {
   DESTRUCTIVE,
@@ -189,8 +190,94 @@ export function registerRelationTools(server: McpServer, client: VikunjaClient):
   });
 }
 
+const MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024;
+const TEXT_EXTENSIONS = /\.(md|markdown|txt|csv|json|ya?ml)$/i;
+
+const AttachmentsListSchema = z.object({ taskId: IdSchema, page: PageSchema, perPage: PerPageSchema }).strict();
+const AttachmentUploadSchema = z.object({
+  taskId: IdSchema,
+  fileName: z.string().min(1).max(250).describe('File name including extension, e.g. guion.md'),
+  content: z.string().describe('File content: plain text, or base64 when encoding is "base64".'),
+  encoding: z.enum(['utf8', 'base64']).default('utf8'),
+}).strict();
+const AttachmentGetSchema = z.object({ taskId: IdSchema, attachmentId: IdSchema }).strict();
+
+function compactAttachment(attachment: TaskAttachment): Record<string, unknown> {
+  return {
+    id: attachment.id,
+    taskId: attachment.task_id,
+    fileName: attachment.file?.name,
+    mime: attachment.file?.mime,
+    size: attachment.file?.size,
+    createdBy: attachment.created_by?.username,
+    created: attachment.created,
+  };
+}
+
+function isText(name: string, mime: string): boolean {
+  return TEXT_EXTENSIONS.test(name) || /^text\/|json|yaml|markdown/.test(mime);
+}
+
+export function registerAttachmentTools(server: McpServer, client: VikunjaClient): void {
+  registerJsonTool(server, {
+    name: 'task_attachments_list', title: 'List task attachments',
+    description: 'List files attached to a task (id, file name, mime type, size).',
+    inputSchema: AttachmentsListSchema, annotations: READ_ONLY,
+  }, async ({ taskId, page, perPage }) => {
+    const result = await client.list<TaskAttachment>(`/tasks/${taskId}/attachments`, { page, per_page: perPage });
+    return {
+      message: `Found ${result.total} attachment(s) on task ${taskId}.`,
+      items: result.items.map(compactAttachment),
+      pagination: pagination(result),
+    };
+  });
+
+  registerJsonTool(server, {
+    name: 'task_attachments_upload', title: 'Upload a task attachment',
+    description: 'Attach a file to a task. Pass text directly (e.g. a Markdown script) or binary data as base64.',
+    inputSchema: AttachmentUploadSchema, annotations: WRITE,
+  }, async ({ taskId, fileName, content, encoding }) => {
+    const bytes = Buffer.from(content, encoding);
+    const type = TEXT_EXTENSIONS.test(fileName) ? 'text/plain; charset=utf-8' : 'application/octet-stream';
+    const form = new FormData();
+    form.append('files', new Blob([bytes], { type }), fileName);
+    const result = await client.upload<{ success?: TaskAttachment[] | null; errors?: { message?: string }[] | null }>(
+      `/tasks/${taskId}/attachments`, form,
+    );
+    const failure = result.errors?.[0];
+    if (!result.success?.length) throw new Error(`Upload of ${fileName} failed: ${failure?.message ?? 'no attachment created'}`);
+    const attachment = result.success[0]!;
+    return { message: `Attached ${fileName} (${bytes.length} bytes) to task ${taskId}.`, data: compactAttachment(attachment) };
+  });
+
+  registerJsonTool(server, {
+    name: 'task_attachments_get', title: 'Download a task attachment',
+    description: 'Download one attachment. Text files (.md, .txt, …) come back as text; other files as base64. Max 5 MB.',
+    inputSchema: AttachmentGetSchema, annotations: READ_ONLY,
+  }, async ({ taskId, attachmentId }) => {
+    const meta = await client.list<TaskAttachment>(`/tasks/${taskId}/attachments`, { per_page: 1000 });
+    const attachment = meta.items.find((item) => item.id === attachmentId);
+    if (!attachment) throw new Error(`Attachment ${attachmentId} not found on task ${taskId}.`);
+    if ((attachment.file?.size ?? 0) > MAX_DOWNLOAD_BYTES) {
+      throw new Error(`Attachment ${attachmentId} is ${attachment.file?.size} bytes; the limit is ${MAX_DOWNLOAD_BYTES}.`);
+    }
+    const { bytes, contentType } = await client.download(`/tasks/${taskId}/attachments/${attachmentId}`);
+    const name = attachment.file?.name ?? '';
+    const text = isText(name, attachment.file?.mime || contentType);
+    return {
+      message: `Downloaded ${name} (${bytes.length} bytes) from task ${taskId}.`,
+      data: {
+        ...compactAttachment(attachment),
+        encoding: text ? 'utf8' : 'base64',
+        content: bytes.toString(text ? 'utf8' : 'base64'),
+      },
+    };
+  });
+}
+
 export function registerCollaborationTools(server: McpServer, client: VikunjaClient): void {
   registerCommentTools(server, client);
+  registerAttachmentTools(server, client);
   registerAssigneeTools(server, client);
   registerRelationTools(server, client);
 }
@@ -201,5 +288,7 @@ export const COLLABORATION_API_OPERATIONS = [
   ['DELETE', '/tasks/{task}/comments/{commentid}'],
   ['GET', '/tasks/{projecttask}/assignees'], ['POST', '/tasks/{projecttask}/assignees'],
   ['PUT', '/tasks/{projecttask}/assignees/bulk'], ['DELETE', '/tasks/{projecttask}/assignees/{user}'],
+  ['GET', '/tasks/{task}/attachments'], ['POST', '/tasks/{task}/attachments'],
+  ['GET', '/tasks/{task}/attachments/{attachment}'],
   ['POST', '/tasks/{task}/relations'], ['DELETE', '/tasks/{task}/relations/{relationKind}/{otherTask}'],
 ] as const;
