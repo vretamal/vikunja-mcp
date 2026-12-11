@@ -56,6 +56,7 @@ export const PUBLIC_TOOL_NAMES = [
   'project_views_update',
   'project_views_delete',
   'view_buckets_list',
+  'view_buckets_tasks_list',
   'view_buckets_create',
   'view_buckets_update',
   'view_buckets_delete',

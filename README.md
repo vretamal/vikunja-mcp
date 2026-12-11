@@ -12,7 +12,7 @@ Version 1.0.0 is tested with **Qwen 3.8 27B** for reliable MCP tool selection. T
 
 ## Features
 
-- 55 focused MCP tools with consistent plural resource names
+- 56 focused MCP tools with consistent plural resource names
 - Tasks, projects, labels, comments, attachments, assignees, relations, and bulk updates
 - Saved filters, notifications, project views, and kanban buckets
 - Server-side search, filtering, sorting, expansion, and pagination
@@ -78,6 +78,7 @@ The API uses predictable `{resource}_{action}` names:
 - Tasks: `tasks_list`, `tasks_get`, `tasks_create`, `tasks_update`, `tasks_complete`, `tasks_delete`, `tasks_bulk_update`
 - Projects: `projects_list`, `projects_get`, `projects_create`, `projects_update`, `projects_archive`, `projects_delete`, `projects_duplicate`
 - Labels: `labels_list`, `labels_get`, `labels_create`, `labels_update`, `labels_delete`, `task_labels_add`, `task_labels_remove`, `task_labels_replace`
+- Kanban board: `view_buckets_tasks_list` returns every bucket with its tasks in one call
 - Attachments: `task_attachments_list`, `task_attachments_upload` (text or base64), `task_attachments_get` (text files as text, others as base64, max 5 MB)
 - Collaboration: `task_comments_*`, `task_assignees_*`, and `task_relations_*`
 - Advanced: `saved_filters_*`, `notifications_*`, `project_views_*`, and `view_buckets_*`

@@ -2,6 +2,7 @@
 
 ## Unreleased (fork)
 
+- Added `view_buckets_tasks_list`: the kanban board (buckets in order, each with its tasks and labels) in one call.
 - Added `task_attachments_list`, `task_attachments_upload` (text or base64) and `task_attachments_get` (text files as text, others as base64, max 5 MB).
 - Live smoke test accepts Vikunja 2.6+ (tested against 2.8.0) and round-trips attachments.
 

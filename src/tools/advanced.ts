@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { VikunjaClient } from '../client.js';
 import type { Config } from '../config.js';
-import type { Bucket, Notification, ProjectView, SavedFilter, ServerInfo } from '../types.js';
+import type { Bucket, Notification, ProjectView, SavedFilter, ServerInfo, Task } from '../types.js';
 import { compactBucket, compactNotification } from './helpers.js';
 import {
   DESTRUCTIVE,
@@ -285,6 +285,11 @@ const BucketListSchema = z.object({
   page: PageSchema,
   perPage: PerPageSchema,
 }).strict();
+const BoardSchema = z.object({
+  projectId: IdSchema,
+  viewId: IdSchema,
+  tasksPerBucket: z.number().int().min(1).max(1000).default(100),
+}).strict();
 const BucketGetSchema = z.object({ projectId: IdSchema, viewId: IdSchema, bucketId: IdSchema }).strict();
 const BucketCreateSchema = z.object({
   projectId: IdSchema,
@@ -321,6 +326,25 @@ export function registerBucketTools(server: McpServer, client: VikunjaClient): v
       items: result.items.map(compactBucket),
       pagination: pagination(result),
     };
+  });
+
+  registerJsonTool(server, {
+    name: 'view_buckets_tasks_list', title: 'Get the kanban board',
+    description: 'Get a kanban view as a board: every bucket in order with its tasks (id, title, labels, done). One call shows which bucket each task is in.',
+    inputSchema: BoardSchema, annotations: READ_ONLY,
+  }, async ({ projectId, viewId, tasksPerBucket }) => {
+    const result = await client.list<Bucket & { tasks?: Task[] | null }>(
+      `/projects/${projectId}/views/${viewId}/buckets/tasks`, { per_page: tasksPerBucket },
+    );
+    const board = result.items.map((bucket) => ({
+      ...compactBucket(bucket),
+      tasks: (bucket.tasks ?? []).map((task) => ({
+        id: task.id, title: task.title, done: task.done,
+        labels: task.labels?.map((label) => label.title) ?? [],
+      })),
+    }));
+    const count = board.reduce((sum, bucket) => sum + bucket.tasks.length, 0);
+    return { message: `Board of view ${viewId}: ${board.length} bucket(s), ${count} task(s).`, items: board };
   });
 
   registerJsonTool(server, {
@@ -385,6 +409,7 @@ export const ADVANCED_API_OPERATIONS = [
   ['DELETE', '/projects/{project}/views/{view}'],
   ['GET', '/projects/{project}/views/{view}/buckets'], ['POST', '/projects/{project}/views/{view}/buckets'],
   ['PUT', '/projects/{project}/views/{view}/buckets/{bucket}'], ['DELETE', '/projects/{project}/views/{view}/buckets/{bucket}'],
+  ['GET', '/projects/{project}/views/{view}/buckets/tasks'],
   ['PUT', '/projects/{project}/views/{view}/buckets/{bucket}/tasks'],
   ['GET', '/info'],
 ] as const;
